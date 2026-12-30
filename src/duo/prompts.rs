@@ -261,6 +261,22 @@ pub fn wake_text(duty: &Duty) -> String {
     format!("{what}. Run `claude-duo next`.")
 }
 
+/// Align continuations with the text after "- " in a Markdown list.
+fn report_item(out: &mut String, item: &str) {
+    // Markdown also treats a lone carriage return as a line ending.
+    let lines = item.lines().flat_map(|line| line.split('\r'));
+    for (i, line) in lines.enumerate() {
+        out.push_str(if i == 0 { "- " } else { "  " });
+        // Markdown headings can start even inside an indented list item.
+        if i > 0 && line.trim_start().starts_with('#') {
+            out.push_str(&line.replacen('#', "\\#", 1));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+}
+
 /// What an outsider sees of the debate and the result.
 pub fn report(store: &Store, run: &Run) -> Result<String> {
     let mut out = format!(
@@ -282,10 +298,9 @@ pub fn report(store: &Store, run: &Run) -> Result<String> {
         } else {
             &p.verdict
         };
-        let _ = writeln!(
-            out,
-            "- v{} by {}: {verdict}. {}",
-            p.version, p.author, p.note
+        report_item(
+            &mut out,
+            &format!("v{} by {}: {verdict}. {}", p.version, p.author, p.note),
         );
     }
     out.push_str("\n## Tasks\n");
@@ -296,19 +311,21 @@ pub fn report(store: &Store, run: &Run) -> Result<String> {
         } else {
             &t.note
         };
-        let _ = writeln!(
-            out,
-            "- {} {}: {}. Done by {}, reviewed by {}. {detail}",
-            t.id,
-            t.title,
-            t.status.as_str(),
-            by(t.owner),
-            by(t.reviewed_by)
+        report_item(
+            &mut out,
+            &format!(
+                "{} {}: {}. Done by {}, reviewed by {}. {detail}",
+                t.id,
+                t.title,
+                t.status.as_str(),
+                by(t.owner),
+                by(t.reviewed_by)
+            ),
         );
     }
     out.push_str("\n## Decisions and notes\n");
     for (author, text) in store.notes(&run.id)? {
-        let _ = writeln!(out, "- [{author}] {text}");
+        report_item(&mut out, &format!("[{author}] {text}"));
     }
     out.push_str("\n## Sign-off\n");
     for slot in Slot::BOTH {
@@ -318,7 +335,7 @@ pub fn report(store: &Store, run: &Run) -> Result<String> {
         } else {
             "not signed"
         };
-        let _ = writeln!(out, "- {slot}: {note}");
+        report_item(&mut out, &format!("{slot}: {note}"));
     }
     if run.config.checks.is_empty() {
         let _ = writeln!(

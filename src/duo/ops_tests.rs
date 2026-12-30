@@ -315,3 +315,51 @@ fn an_abandoned_task_keeps_its_uncommitted_work() {
     assert_eq!(std::fs::read_to_string(taken).unwrap(), "half done");
     assert!(duo.root.path().exists());
 }
+
+#[test]
+fn report_keeps_multiline_text_in_its_list_item() -> Result<()> {
+    let duo = Duo::new("cargo test", vec![task("T1", &["a.txt"], &[], "a")]);
+    let store = &duo.a.store;
+    let run = duo.a.run()?;
+    let first = crate::duo::engine::first_drafter(&run);
+    let report = || crate::duo::prompts::report(store, &run);
+
+    let mut task = store.task("r1", "T1")?;
+    task.status = TaskStatus::Blocked;
+    task.note = "waiting".into();
+    store.save_task("r1", &task)?;
+    store.add_note("r1", "A", "keep the API")?;
+    store.set_finish("r1", Slot::B, Some(&run.head_sha), "verified")?;
+    let single = report()?;
+    assert_eq!(
+        single.split_once("## Plans\n").unwrap().1,
+        format!(
+            "- v1 by {first}: approved. checked against the code\n\n\
+             ## Tasks\n- T1 task T1: blocked. Done by -, reviewed by -. waiting\n\n\
+             ## Decisions and notes\n- [A] keep the API\n\n\
+             ## Sign-off\n- A: not signed\n- B: verified\n\n\
+             Checks on every merge: cargo test\n"
+        )
+    );
+
+    store.set_verdict("r1", 1, "approved", "checked\n# evidence")?;
+    task.note = "waiting\nfor input".into();
+    store.save_task("r1", &task)?;
+    store.add_note("r1", "B", "decision\n## reason\nmore detail")?;
+    store.set_finish("r1", Slot::A, Some(&run.head_sha), "tested\r\nall green")?;
+    let multi = report()?;
+    assert!(multi.contains(&format!(
+        "- v1 by {first}: approved. checked\n  \\# evidence\n"
+    )));
+    assert!(
+        multi.contains("- T1 task T1: blocked. Done by -, reviewed by -. waiting\n  for input\n")
+    );
+    assert!(multi.contains("- [B] decision\n  \\## reason\n  more detail\n"));
+    assert!(multi.contains("- A: tested\n  all green\n- B: verified\n"));
+
+    task.status = TaskStatus::Merged;
+    task.summary = "fixed\r# tests".into();
+    store.save_task("r1", &task)?;
+    assert!(report()?.contains("reviewed by -. fixed\n  \\# tests\n"));
+    Ok(())
+}
