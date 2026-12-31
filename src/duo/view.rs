@@ -182,7 +182,7 @@ pub fn status_text(project: &Project, store: &Store, run: &Run) -> Result<String
         let state = session(project, &agent.instance).state;
         out.push_str(&format!(
             "{slot}  {state:<10} {:<40} {:>7} tokens out\n",
-            format!("{:?}", engine::duty(store, run, slot)?),
+            engine::duty(store, run, slot)?.description(),
             usage[slot as usize].output
         ));
     }
@@ -286,4 +286,48 @@ pub fn doctor(project: Option<&Project>) -> bool {
         None => println!("note not inside a git repository"),
     }
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_text_describes_duties_without_changing_json_keys() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let project = Project {
+            repo: dir.path().join("repo"),
+            dir: dir.path().join("state"),
+        };
+        let store = project.store()?;
+        let run = Run {
+            id: "r".into(),
+            objective: "test objective".into(),
+            phase: Phase::Analysis,
+            status: RunStatus::Active,
+            status_note: String::new(),
+            base_branch: "main".into(),
+            base_sha: "base".into(),
+            head_sha: "base".into(),
+            config: RunConfig::default(),
+            verify_rounds: 0,
+            created_at: now(),
+        };
+        store.create_run(&run)?;
+        store.set_analysis(&run.id, Slot::B, "analysis")?;
+
+        let machine = status_json(&project, &store, &run)?;
+        assert_eq!(machine["agents"][0]["duty"], "Analyze");
+        assert_eq!(
+            machine["agents"][1]["duty"],
+            "Wait(\"A is still writing its independent analysis\")"
+        );
+        let human = status_text(&project, &store, &run)?;
+        assert!(human.contains("analyzing"), "{human}");
+        assert!(
+            human.contains("waiting: A is still writing its independent analysis"),
+            "{human}"
+        );
+        Ok(())
+    }
 }

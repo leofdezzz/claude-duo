@@ -405,3 +405,54 @@ fn random_plan(rng: &mut StdRng) -> Plan {
         .collect();
     plan(tasks)
 }
+
+#[test]
+fn duty_descriptions_are_human_readable_and_keep_stable_keys() {
+    use Duty::*;
+    let cases = [
+        (Analyze, "analyzing", "Analyze"),
+        (
+            Draft { version: 1 },
+            "drafting plan v1",
+            "Draft { version: 1 }",
+        ),
+        (
+            Vote {
+                version: 2,
+                last: false,
+            },
+            "reviewing plan v2",
+            "Vote { version: 2, last: false }",
+        ),
+        (
+            Vote {
+                version: 4,
+                last: true,
+            },
+            "reviewing plan v4 (final round)",
+            "Vote { version: 4, last: true }",
+        ),
+        (Review("T1".into()), "reviewing T1", r#"Review("T1")"#),
+        (Continue("T2".into()), "working on T2", r#"Continue("T2")"#),
+        (Fix("T3".into()), "fixing T3", r#"Fix("T3")"#),
+        (Claim("T4".into()), "claiming T4", r#"Claim("T4")"#),
+        (Verify, "verifying the result", "Verify"),
+        (
+            Wait("peer holds T1".into()),
+            "waiting: peer holds T1",
+            r#"Wait("peer holds T1")"#,
+        ),
+        (Wait("".into()), "waiting", r#"Wait("")"#),
+        (
+            Paused("by user".into()),
+            "paused: by user",
+            r#"Paused("by user")"#,
+        ),
+        (Paused("".into()), "paused", r#"Paused("")"#),
+        (Done, "done", "Done"),
+    ];
+    for (duty, description, key) in cases {
+        assert_eq!(duty.description(), description, "{duty:?}");
+        assert_eq!(duty.key(), key, "{duty:?}");
+    }
+}

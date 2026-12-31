@@ -69,6 +69,31 @@ impl Duty {
         !matches!(self, Duty::Wait(_) | Duty::Paused(_) | Duty::Done)
     }
 
+    /// Human-readable status; keep this separate from the stable duty key.
+    pub fn description(&self) -> String {
+        match self {
+            Duty::Analyze => "analyzing".into(),
+            Duty::Draft { version } => format!("drafting plan v{version}"),
+            Duty::Vote { version, last } => {
+                if *last {
+                    format!("reviewing plan v{version} (final round)")
+                } else {
+                    format!("reviewing plan v{version}")
+                }
+            }
+            Duty::Review(task) => format!("reviewing {task}"),
+            Duty::Continue(task) => format!("working on {task}"),
+            Duty::Fix(task) => format!("fixing {task}"),
+            Duty::Claim(task) => format!("claiming {task}"),
+            Duty::Verify => "verifying the result".into(),
+            Duty::Wait(reason) if reason.is_empty() => "waiting".into(),
+            Duty::Wait(reason) => format!("waiting: {reason}"),
+            Duty::Paused(reason) if reason.is_empty() => "paused".into(),
+            Duty::Paused(reason) => format!("paused: {reason}"),
+            Duty::Done => "done".into(),
+        }
+    }
+
     /// Stable identity, used to count nudges for the same pending duty.
     pub fn key(&self) -> String {
         format!("{self:?}")
